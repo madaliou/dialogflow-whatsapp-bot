@@ -6,6 +6,8 @@ const express = require('express');
 const app = express();
 const PORT = process.env.PORT || 4000;
 const axios = require('axios')
+var _ = require('lodash');
+
 
 // parse request body
 // twilio sends application/x-www-form-urlencoded
@@ -22,7 +24,9 @@ const twilioClient = require('twilio')(
 const dialogflow = require('@google-cloud/dialogflow');
 const sessionClient = new dialogflow.SessionsClient();
 
-const botAPI = "http://51.38.57.172:8002/api";
+//const botAPI = "http://51.38.57.172:8002/api";
+
+const botAPI = "http://127.0.0.1:8000/api";
 
 // post request on /whatsapp endpoint
 let allActions = {};
@@ -36,13 +40,13 @@ app.post('/whatsapp', async function(req, res) {
 	// message contents
 	const body = req.body.Body;
 
-	console.log(`Got message ${body} from ${from}`);
+	console.log(`Got my message ${body} from ${from}`);
 
 	// session for current user
-	///const projectId = 'nokia-whatsapp-odue';
-	const projectId = 'moozi-support-m9dc';
+	const projectId = 'nokia-whatsapp-odue';
+	//const projectId = 'moozi-support-m9dc';
 	const sessionPath = sessionClient.projectAgentSessionPath(projectId, from);
-
+	//try {
 	// request dialogflow to classify intent
 	const response = await sessionClient.detectIntent({
 		session: sessionPath,
@@ -53,100 +57,54 @@ app.post('/whatsapp', async function(req, res) {
 			}
 		}
 	});
+	
+	console.log("Début");
 
 	//console.log('response.queryResult.fulfillmentMessages : ', response[0].queryResult);
 	let result = response[0].queryResult
 
-	if(result.action ==='transvie-bug' && result.allRequiredParamsPresent){
+	console.log('====================================');
+	console.log('llll : ', response[0].queryResult);
+	console.log('====================================');
 
-		const solution = result.parameters.fields.solution.numberValue;
-
-        const category = result.parameters.fields.category.numberValue;
-
-        const description = result.parameters.fields.description.stringValue;
-		
-		let payload = {solution, category, description, phoneNumber: from.split(':')[1], platform: from.split(':')[0] }
-
-		//console.log('poayload : ', payload);
-
-		await axios.post(`${botAPI}/botTickets/`, payload)
-		.then(resp => {
-			console.log('cool : ', resp.data);
-			//agent.add('The Transfert is done successfully');
-		})
-		.catch(err => {
-			console.log('pas coolhhhh : ', err.response);
-			
-			//agent.add( err.response.data.message ? `${err.response.data.message}` : 'An error occured!!');
-		});
-
-	}
-
-	if(result.action ==='all.in.one' && result.allRequiredParamsPresent){
-
-		const solution = result.parameters.fields.solution.numberValue;
-
-        const category = result.parameters.fields.category.numberValue;
-
-        const description = result.parameters.fields.description.stringValue;
-		
-		let payload = {solution, category, description, phoneNumber: from.split(':')[1], platform: from.split(':')[0] }
-
-		console.log('poooayload : ', payload);
-
-		await axios.post(`${botAPI}/botTickets/`, payload)
-		.then(async resp => {
-			console.log('cool : ', resp.data);
-			//agent.add('The Transfert is done successfully');
-			await twilioClient.messages.create({
-				from: to,
-				to: from,
-				body: `Merci, vous avez choisi la catégorie ${category} de la  solution ${solution}. Un technicien vous contactera dans les brefs délais pour résoudre votre problème!`
-				//body: `Your next emi of ${dueAmount} is on ${dueDate.toDateString()}.`
-			});
-		})
-		.catch(async err => {
-			console.log('pas coolhhhh : ', err.response);
-			await twilioClient.messages.create({
-				from: to,
-				to: from,
-				body: err.response.data.message ? `${err.response.data.message}` : 'Une erreur est survenue!!'
-				//body: `Your next emi of ${dueAmount} is on ${dueDate.toDateString()}.`
-			});
-			
-			//agent.add( err.response.data.message ? `${err.response.data.message}` : 'An error occured!!');
-		});
-
-	}
+	var userInput = [];
 
 	console.log('action : ', response[0].queryResult.action);
 
 	if(response[0].queryResult.action == 'ask.solution' && response[0].queryResult.fulfillmentText != 'category-choice'
 	 && response[0].queryResult.fulfillmentText != 'problem-description' && response[0].queryResult.fulfillmentText != 'all-ok') {
-		console.log('responses : ', response);
+		//console.log('responses : ', response);
+		userInput.push(body);
 		let solutions = []
 		let payload = {phoneNumber: from.split(':')[1], platform: from.split(':')[0] }
-		await axios.post(`${botAPI}/user-solutions/`, payload)
+		
+		await axios.get(`${botAPI}/types`)
 		.then(async resp =>  {
 			console.log('cool bot solutions : ', resp.data);
 			solutions = resp.data
-			let displaySolutions = '\n'
+			var rank = 1;
+			for (var i = 0; i < solutions.length; i++) {
+				solutions[i].rank = rank;
+				rank++;
+			}
+			
+			let displayTypes = '\n'
 			let counter = 1;
 			if(solutions.length > 0){
-				solutions.reverse().forEach(element => {
-					displaySolutions+= element.id+' - '+element.name+' \n'
+				solutions.forEach(element => {
+					displayTypes+= element.rank+' - '+element.name+' \n'
 					//counter++
 				});
 				await twilioClient.messages.create({
 					from: to,
 					to: from,
-					body: 'Faites un choix parmi ces solutions : '+displaySolutions
+					body: "Sélectionner le type d'évènement : "+displayTypes
 				});
 			}else{
 				await twilioClient.messages.create({
 					from: to,
 					to: from,
-					body: "Votre entreprise n'a pas encore de solutions enregistrées🤦🏿‍♂️"
+					body: "Pas de type d'évènement trouvée🤦🏿‍♂️"
 				});
 			}
 			
@@ -159,8 +117,7 @@ app.post('/whatsapp', async function(req, res) {
 				to: from,
 				body: err.response.data.message ? `${err.response.data.message}` : "Une erreur est survenue!🤦🏿"
 			});
-			//agent.add( err.response.data.message ? `${err.response.data.message}` : 'An error occured!!');
-		});
+		}); 
 
 		res.status(200).end();
 		return
@@ -171,7 +128,8 @@ app.post('/whatsapp', async function(req, res) {
 	}
 
 	if(response[0].queryResult.fulfillmentText == 'category-choice'){
-		allActions.solution = response[0].queryResult.queryText;
+		userInput.push(body);
+		allActions.type = response[0].queryResult.queryText;
 		let categories = []
 				
 		await axios.get(`${botAPI}/categories`)
@@ -179,54 +137,142 @@ app.post('/whatsapp', async function(req, res) {
 			//console.log('cool bot categories : ', resp.data);
 			categories = resp.data
 			let displayCategories = '\n'
-			let counter = 1;
-			categories.reverse().forEach(element => {
-				displayCategories+= element.id+' - '+element.name+' \n'
+			var rank = 1;
+			for (var i = 0; i < categories.length; i++) {
+				categories[i].rank = rank;
+				rank++;
+			}
+			console.log(categories);
+			categories.forEach(element => {
+				displayCategories+= element.rank+' - '+element.name+' \n'
 				//counter++
 			});
 			await twilioClient.messages.create({
 				from: to,
 				to: from,
 				body: 'Faites un choix parmi ces catégories : '+displayCategories
-				//body: `Your next emi of ${dueAmount} is on ${dueDate.toDateString()}.`
 			});
 
 		})
-		console.log('responses : ', response);
+		console.log('responses : ', response[0]);
 		res.status(200).end();
 		return
 
 	}
 
-	if(response[0].queryResult.fulfillmentText == 'problem-description'){
-		allActions.category = response[0].queryResult.queryText; 
+	if(response[0].queryResult.fulfillmentText == 'gravity-choice'){
+		userInput.push(body);
+		allActions.category = response[0].queryResult.queryText;
+		let gravities = []
+				
+		await axios.get(`${botAPI}/gravities`)
+		.then(async resp =>  {
+			//console.log('cool bot gravities : ', resp.data);
+			gravities = resp.data
+			let displayGravities = '\n'
+			var rank = 1;
+			for (var i = 0; i < gravities.length; i++) {
+				gravities[i].rank = rank;
+				rank++;
+			}
+			console.log(gravities);
+			gravities.forEach(element => {
+				displayGravities+= element.rank+' - '+element.name+' \n'
+				//counter++
+			});
+			await twilioClient.messages.create({
+				from: to,
+				to: from,
+				body: 'Faites un choix parmi ces types de gravités : '+displayGravities
+			});
+
+		})
+		console.log('responses : ', response[0]);
+		res.status(200).end();
+		return
+
+	}
+
+	if(response[0].queryResult.fulfillmentText == 'select-injuries'){
+		userInput.push(body);
+		console.log("samedi");
+		allActions.gravity = response[0].queryResult.queryText; 
 		await twilioClient.messages.create({
 			from: to,
 			to: from,
-			body: 'Décrivez votre problème'
-			//body: `Your next emi of ${dueAmount} is on ${dueDate.toDateString()}.`
+			body: 'Décrivez votre problème : '
 		});
 		res.status(200).end();
 		return
 	}
 
-	if(response[0].queryResult.fulfillmentText == 'all-ok'){
-		allActions.description == response[0].queryResult.queryText;
+	let parameters = response[0].queryResult.parameters.fields;
+
+	if(response[0].queryResult.action == 'all-right' && response[0].queryResult.allRequiredParamsPresent){
 		
-		let {solution, category, description } = allActions;
-		let payload = {solution, category, description: req.body.Body, phoneNumber: from.split(':')[1], platform: from.split(':')[0] };
-		console.log('payload : ', payload);
-		console.log('allActions : ', allActions);
+		//allActions.gravity == response[0].queryResult.queryText;
+		
+		let {type, category, gravity } = allActions;
+		console.log('tyype :', type);
+		
+		let payload = {}
+		/* if(type == '2'){
+			console.log('type == 2')
+			await twilioClient.messages.create({
+				from: to,
+				to: from,
+				body: `Il y'a t'il pertes en vie humaine ? \n 1 - Oui \n 0 - Non `
+			});
+			res.status(200).end();
+			return
+		}
+
+		if(type == '2' && _.isEmpty(parameters) == false){
+
+			console.log('type == 2 encore')
+			allActions.lostOfHumanlifes = response[0].queryResult.queryText; 
+
+			await twilioClient.messages.create({
+				from: to,
+				to: from,
+				body: `Il y'a t'il eu des blessés ? \n 1 - Oui \n 0 - Non `
+			});
+			res.status(200).end();
+			return
+		} else{  */
+			
+			payload = {type, category, gravity,
+				description: parameters.description.stringValue,
+				correction : parameters.correction.stringValue,
+				proceedings : parameters.proceedings.stringValue,
+				lostOfHumanlifes: 0,
+				injuries: 0,
+				phoneNumber: from.split(':')[1], platform: from.split(':')[0] };
+		//}
+
+		/* allActions.injuries = response[0].queryResult.queryText; 
+		payload  = {type, category, gravity,
+			description: parameters.description.stringValue,
+			correction : parameters.correction.stringValue,
+			proceedings : parameters.proceedings.stringValue,
+			lostOfHumanlifes: allActions.lostOfHumanlifes,
+			injuries: allActions.injuries,
+			phoneNumber: from.split(':')[1], platform: from.split(':')[0] }; */
+
+		console.log('allActions : ', allActions); 
+		console.log('payload', payload);
 		await axios.post(`${botAPI}/botTickets/`, payload)
 		.then(async resp => {
-			console.log('cool : ', resp.data);
+			let newTicket = resp.data
+			//console.log('cool : ', resp.data);
 			//agent.add('The Transfert is done successfully');
 			await twilioClient.messages.create({
 				from: to,
 				to: from,
-				body: `Merci, vous avez choisi la catégorie ${allActions.category} de la  solution ${allActions.solution}. Un technicien vous contactera dans les brefs délais pour résoudre votre problème!✅`
-				//body: `Your next emi of ${dueAmount} is on ${dueDate.toDateString()}.`
+				body: `Merci,vous venez de reporter un evènement de type ${newTicket.type.name}, vous avez choisi la catégorie ${newTicket.category.name} de le type de gravité ${newTicket.gravity.name}. La description est ${newTicket.description}, les mesures prises sont ${newTicket.proceedings} et la correction proposée est ${newTicket.correction}`
 			});
+			res.status(200).end();
+			return
 
 		})
 		.catch(async err => {
@@ -235,18 +281,23 @@ app.post('/whatsapp', async function(req, res) {
 				from: to,
 				to: from,
 				body: err.response.data.message ? `${err.response.data.message}` : 'Une erreur est survenue!!'
-				//body: `Your next emi of ${dueAmount} is on ${dueDate.toDateString()}.`
 			});
-			//agent.add( err.response.data.message ? `${err.response.data.message}` : 'An error occured!!');
-		});
-		res.status(200).end();
-		return
+			res.status(200).end();
+			return
+		}); 
+		
 	}
+
+	if(response[0].queryResult.action == 'lostHumanLifes'){
+		console.log('je suis arrivé');
+	}
+
+
 	
-	console.log('responses : ', response);
+	console.log('userInput : ', userInput);
 
 	//console.log('action 2 : ', response[0].queryResult.action);
-	if(response[0].queryResult.action == 'ask.categorynnnn') {
+	/* if(response[0].queryResult.action == 'ask.categorynnnn') {
 		let categories = []
 		await axios.get(`${botAPI}/categories`)
 		.then(async resp =>  {
@@ -260,7 +311,6 @@ app.post('/whatsapp', async function(req, res) {
 				from: to,
 				to: from,
 				body: 'Faites un choix parmi ces catégories : '+displayCategories
-				//body: `Your next emi of ${dueAmount} is on ${dueDate.toDateString()}.`
 			});
 
 			//agent.add('The Transfert is done successfully');
@@ -268,13 +318,12 @@ app.post('/whatsapp', async function(req, res) {
 		.catch(err => {
 			console.log('pas coolhhhh : ', err);
 			
-			//agent.add( err.response.data.message ? `${err.response.data.message}` : 'An error occured!!');
 		});
 
 		res.status(200).end();
 		return
 
-	}
+	} */
 	// handle emi due date action
 	if(response[0].queryResult.action == 'emi.due-date') {
 		// fake emi date and amount
@@ -293,7 +342,7 @@ app.post('/whatsapp', async function(req, res) {
 		return
 	}
 
-	console.log('responses : ', response);
+	//console.log('responses : ', response);
 
 	// forward dialogflow response to user
 	const messages = response[0].queryResult.fulfillmentMessages;
